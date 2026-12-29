@@ -194,7 +194,7 @@ Each start runs the database migrations, then brings the questions and lessons u
 **Back up first when a release adds a migration.** An older version will not start on a newer database, so going back needs both:
 
 1. In Neon, create a branch of the production branch before you deploy. That is the backup.
-2. To go back, restore the production branch from it in Neon, then roll back to the earlier deploy in Render. Anything learners did after the backup is lost.
+2. To go back, set `DATABASE_URL` in Render to the backup branch's connection string, then roll back to the earlier deploy. Anything learners did after the backup stays in the newer database.
 
 ### Production Docker (any VPS)
 
