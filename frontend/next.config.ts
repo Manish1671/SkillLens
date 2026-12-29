@@ -25,6 +25,11 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      {
+        // The first deployment's address. It has no API behind it, and old links still point there.
+        ...moved("/:path*", "https://sl-manish1671.onrender.com/:path*"),
+        has: [{ type: "host" as const, value: "skilllens-manish1671-web.onrender.com" }],
+      },
       moved("/problems", "/practice"),
       moved("/problems/:slug", "/practice/:slug"),
       moved("/problems/:slug/attempt/:id", "/practice/:slug"),

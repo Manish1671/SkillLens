@@ -187,6 +187,8 @@ Open [http://localhost:3000](http://localhost:3000). Next.js rewrites `/api/*` t
 
 One Render web service. No Blueprint. No Hugging Face. Database is Neon (Render no longer has free Postgres).
 
+Site: https://sl-manish1671.onrender.com. The older `skilllens-manish1671-web` address forwards there.
+
 Login after deploy: `demo@skilllens.local` / `demo12345`
 
 Each start runs the database migrations, then brings the questions and lessons up to date. Learner data is kept.
