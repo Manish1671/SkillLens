@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 /*
  * One landmark per page, so each has a face of its own in the same city.
@@ -281,34 +281,40 @@ const observatory = (
   </>
 );
 
-const LANDMARKS: Record<string, ReactNode> = {
-  analysis: observatory,
-  plan: signals,
-  practice: crane,
-  sheet: ticks,
-  skills: library,
-  mocks: clock,
-  revision: wheel,
-  companies: offices,
-  interview: talk,
-  projects: workshop,
-  resume: billboard,
-  applications: post,
-  profiles: bars,
-  contests: stadium,
-  batch: college,
+/** Each drawing with its box: left edge, width and height. */
+const LANDMARKS: Record<string, [drawing: ReactNode, left: number, width: number, height: number]> = {
+  analysis: [observatory, -48, 140, 140],
+  plan: [signals, -54, 108, 118],
+  practice: [crane, -54, 112, 136],
+  sheet: [ticks, -40, 80, 126],
+  skills: [library, -66, 132, 112],
+  mocks: [clock, -30, 60, 152],
+  revision: [wheel, -74, 148, 141],
+  companies: [offices, -56, 112, 149],
+  interview: [talk, -57, 110, 128],
+  projects: [workshop, -58, 118, 145],
+  resume: [billboard, -40, 80, 138],
+  applications: [post, -31, 62, 140],
+  profiles: [bars, -57, 114, 134],
+  contests: [stadium, -66, 132, 126],
+  batch: [college, -62, 124, 131],
 };
 
-/** Pages with a wide row of buttons move their landmark clear of it. */
-const SHIFT: Record<string, number> = { companies: -95, batch: -20 };
-
+/** Takes its own place in the title's grid, so it never covers the words or the buttons. */
 export function Landmark({ page }: { page: string }) {
-  const drawing = LANDMARKS[page];
-  return drawing ? (
-    <g className="landmark">
-      <g transform={`translate(${SHIFT[page] ?? 0} 0)`}>
-        <g className="lm-rise">{drawing}</g>
-      </g>
-    </g>
-  ) : null;
+  const landmark = LANDMARKS[page];
+  if (!landmark) return null;
+  const [drawing, left, width, height] = landmark;
+  return (
+    <svg
+      viewBox={`${left} ${-height} ${width} ${height}`}
+      preserveAspectRatio="xMidYMax meet"
+      className="landmark"
+      style={{ "--w": width, "--h": height } as CSSProperties}
+      fill="none"
+      aria-hidden="true"
+    >
+      <g className="lm-rise">{drawing}</g>
+    </svg>
+  );
 }

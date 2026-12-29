@@ -1,8 +1,3 @@
-"use client";
-
-import { usePathname } from "next/navigation";
-
-import { Landmark } from "@/components/landmarks";
 import { seeded } from "@/lib/city/layout";
 
 const WIDTH = 900;
@@ -39,16 +34,14 @@ const LIT = (() => {
 const FRAME = {
   viewBox: `0 0 ${WIDTH} 180`,
   preserveAspectRatio: "xMaxYMax slice",
-  className: "absolute bottom-0 right-0 h-full w-full",
+  className: "title-frame absolute bottom-0 right-0 h-full w-full",
 };
 
-/** The city seen from the side, with this page's landmark and a train crossing. Behind every title. */
-export function TitleScene({ area = "all" }: { area?: string }) {
-  const page = usePathname()?.split("/")[1] ?? "";
-  const cars = area === "all" ? ["dsa", "aptitude", "core_cs"] : [area, area, area];
+/** The city seen from the side. Goes behind the words. */
+export function TitleSkyline() {
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      <svg {...FRAME} className={`title-scene ${FRAME.className}`}>
+    <div className="title-scene pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <svg {...FRAME}>
         <g className="title-far">
           {FAR.map((tower) => (
             <rect key={tower.x} x={tower.x} y={GROUND - tower.height} width={tower.width} height={tower.height + 30} rx={2} />
@@ -61,10 +54,16 @@ export function TitleScene({ area = "all" }: { area?: string }) {
         </g>
         <path d={LIT.map(({ x, y }) => `M${x} ${y}h4v5h-4z`).join("")} className="title-windows" />
       </svg>
-      <svg {...FRAME} fill="none">
-        <Landmark page={page} />
-      </svg>
-      <svg {...FRAME} className={`title-rail ${FRAME.className}`}>
+    </div>
+  );
+}
+
+/** The track along the bottom, with a train crossing in front of the landmark. */
+export function TitleTrain({ area = "all" }: { area?: string }) {
+  const cars = area === "all" ? ["dsa", "aptitude", "core_cs"] : [area, area, area];
+  return (
+    <div className="title-rail pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <svg {...FRAME}>
         <rect x={0} y={156} width={WIDTH} height={5} data-area={area === "all" ? undefined : area} className="title-track-line" />
         <g className="title-train">
           {cars.map((car, index) => (

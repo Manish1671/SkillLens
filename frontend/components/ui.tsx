@@ -4,7 +4,10 @@ import { motion } from "motion/react";
 import { Fragment, useEffect, useId, useRef, type ReactNode } from "react";
 
 import { Check, CircleAlert, X } from "lucide-react";
-import { TitleScene } from "@/components/title-scene";
+import { usePathname } from "next/navigation";
+
+import { Landmark } from "@/components/landmarks";
+import { TitleSkyline, TitleTrain } from "@/components/title-scene";
 import { DIFFICULTY } from "@/lib/format";
 import type { CheckOption, Difficulty } from "@/lib/types";
 
@@ -20,21 +23,22 @@ export function PageHeader({
   action?: ReactNode;
   area?: string;
 }) {
+  const page = usePathname()?.split("/")[1] ?? "";
   return (
     <header
-      className={`sky relative -mx-4 -mt-6 mb-8 overflow-hidden px-4 pt-7 sm:-mx-6 sm:px-6 md:mx-0 md:mt-0 md:rounded-3xl md:border md:border-line md:p-8 md:pb-16 ${
-        // On a phone the text needs clear sky above the rooftops. A button may stand among them.
-        action ? "pb-14" : "pb-[5.5rem]"
-      }`}
+      data-action={action ? "" : undefined}
+      className="title-band sky relative -mx-4 -mt-6 mb-8 overflow-hidden px-4 pb-14 pt-7 sm:-mx-6 sm:px-6 md:mx-0 md:mt-0 md:rounded-3xl md:border md:border-line md:p-8 md:pb-16"
     >
-      <TitleScene area={area} />
-      <div className="relative flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-        <div className="max-w-2xl">
+      <TitleSkyline />
+      <div className="title-row">
+        <div className="title-words">
           <h1 className="text-4xl leading-[1.02] sm:text-5xl lg:text-6xl">{title}</h1>
-          {children ? <p className="mt-2.5 max-w-xl text-ink/75">{children}</p> : null}
+          {children ? <p className="mt-2.5 text-ink/75">{children}</p> : null}
         </div>
-        {action}
+        <Landmark page={page} />
+        {action ? <div className="title-action">{action}</div> : null}
       </div>
+      <TitleTrain area={area} />
     </header>
   );
 }

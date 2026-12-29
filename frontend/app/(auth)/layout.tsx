@@ -2,14 +2,15 @@ import Link from "next/link";
 
 import { Logo } from "@/components/brand";
 import { AuthCity } from "@/components/city/auth-city";
-import { TitleScene } from "@/components/title-scene";
+import { TitleSkyline, TitleTrain } from "@/components/title-scene";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-dvh md:grid-cols-[1fr_1.1fr] xl:grid-cols-[1fr_1.5fr]">
       <div className="relative flex flex-col px-5 py-6 sm:px-10">
         <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-b from-transparent to-[rgb(var(--sky-top))] md:hidden">
-          <TitleScene />
+          <TitleSkyline />
+          <TitleTrain />
         </div>
         <header className="relative">
           <Link href="/" className="inline-block">
