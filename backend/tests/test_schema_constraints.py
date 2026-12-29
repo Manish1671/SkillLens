@@ -226,7 +226,7 @@ def test_postgresql_enum_labels_are_lowercase(db_session, test_engine) -> None:
     assert attempt_status_labels == ["in_progress", "submitted", "abandoned"]
 
     stored_difficulty = db_session.execute(
-        text("SELECT difficulty::text FROM problems ORDER BY slug LIMIT 1")
+        text("SELECT difficulty::text FROM problems WHERE slug = 'pair-sum-lookup'")
     ).scalar_one()
     assert stored_difficulty == "easy"
 

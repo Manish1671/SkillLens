@@ -108,25 +108,18 @@ def generate_evidence_drafts(
 
     for link in problem_skills:
         weight_factor = _weight_factor(link.weight, link.is_primary)
-        role = (
-            "primary"
-            if link.is_primary or link.weight >= PRIMARY_WEIGHT_THRESHOLD
-            else "supporting"
-        )
 
         if submission.is_correct:
             diff_label = _difficulty_label(submission.difficulty)
             if submission.hints_used_count == 0:
                 evidence_type = SOLVED_WITHOUT_HINTS
-                summary = (
-                    f"Solved '{submission.problem_title}' ({diff_label}) "
-                    f"without hints — {role} skill {link.skill_name}."
-                )
+                summary = f"Solved '{submission.problem_title}' ({diff_label}) " "without hints."
             else:
                 evidence_type = SOLVED_WITH_HINTS
                 summary = (
                     f"Solved '{submission.problem_title}' ({diff_label}) "
-                    f"with {submission.hints_used_count} hint(s) — {role} skill {link.skill_name}."
+                    f"with {submission.hints_used_count} "
+                    f"{'hint' if submission.hints_used_count == 1 else 'hints'}."
                 )
 
             strength = _scaled_strength(BASE_SOLVED_STRENGTH, weight_factor)
@@ -160,8 +153,8 @@ def generate_evidence_drafts(
                         polarity=EvidencePolarity.NEGATIVE,
                         strength=_scaled_strength(HINT_RELIANCE_STRENGTH, weight_factor),
                         summary_text=(
-                            f"Relied on {submission.hints_used_count} hints while solving "
-                            f"'{submission.problem_title}' — {link.skill_name}."
+                            f"Needed {submission.hints_used_count} hints "
+                            f"for '{submission.problem_title}'."
                         ),
                         details={
                             "problem_id": submission.problem_id,
@@ -178,8 +171,8 @@ def generate_evidence_drafts(
                         polarity=EvidencePolarity.POSITIVE,
                         strength=_scaled_strength(DIFFICULTY_MISMATCH_STRENGTH, weight_factor),
                         summary_text=(
-                            f"Solved a Hard problem '{submission.problem_title}' — "
-                            f"strong signal for {link.skill_name}."
+                            f"Solved '{submission.problem_title}', a hard "
+                            f"{link.skill_name} problem."
                         ),
                         details={
                             "problem_id": submission.problem_id,
@@ -198,10 +191,7 @@ def generate_evidence_drafts(
                     evidence_type=FAILED_ATTEMPT,
                     polarity=EvidencePolarity.NEGATIVE,
                     strength=strength,
-                    summary_text=(
-                        f"Failed '{submission.problem_title}' ({diff_label}) "
-                        f"— {role} skill {link.skill_name}."
-                    ),
+                    summary_text=(f"Did not solve '{submission.problem_title}' ({diff_label})."),
                     details={
                         "problem_id": submission.problem_id,
                         "problem_slug": submission.problem_slug,
@@ -222,10 +212,7 @@ def generate_evidence_drafts(
                         evidence_type=REPEATED_FAILURE,
                         polarity=EvidencePolarity.NEGATIVE,
                         strength=_scaled_strength(REPEATED_FAILURE_STRENGTH, weight_factor),
-                        summary_text=(
-                            f"Repeated failure on '{submission.problem_title}' "
-                            f"for skill {link.skill_name}."
-                        ),
+                        summary_text=(f"Missed '{submission.problem_title}' more than once."),
                         details={
                             "problem_id": submission.problem_id,
                             "recent_failure_count": failure_count + 1,
@@ -241,8 +228,8 @@ def generate_evidence_drafts(
                         polarity=EvidencePolarity.NEGATIVE,
                         strength=_scaled_strength(DIFFICULTY_MISMATCH_STRENGTH, weight_factor),
                         summary_text=(
-                            f"Failed an Easy problem '{submission.problem_title}' — "
-                            f"gap signal for {link.skill_name}."
+                            f"Missed '{submission.problem_title}', an easy "
+                            f"{link.skill_name} problem."
                         ),
                         details={
                             "problem_id": submission.problem_id,
@@ -261,8 +248,8 @@ def generate_evidence_drafts(
                     polarity=EvidencePolarity.NEUTRAL,
                     strength=PREREQUISITE_BLOCK_STRENGTH,
                     summary_text=(
-                        f"Mastery for {skill_name} capped because prerequisite "
-                        f"{prereq_name} is weak (score {prereq_score:.2f})."
+                        f"{skill_name} is held back by {prereq_name}, "
+                        f"which is at {prereq_score * 100:.0f}."
                     ),
                     details={
                         "prerequisite_name": prereq_name,

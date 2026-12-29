@@ -53,6 +53,7 @@ class DimensionReadinessResponse(BaseModel):
     weakest_actionable_skill: SkillHighlightResponse | None = None
     target_min_score: float | None = None
     requirement_status: GapRequirementStatus | None = None
+    self_reported: bool = False
 
 
 class BlockerResponse(BaseModel):

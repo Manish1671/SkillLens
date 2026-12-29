@@ -16,6 +16,7 @@ from app.domain.recommendation import (
     generate_explanation_sentences,
     novelty_score,
     rank_candidates,
+    rank_target_skills,
     score_candidate,
     select_target_skill,
     spacing_score,
@@ -249,3 +250,16 @@ def test_explanation_sentences_cold_start() -> None:
     assert candidate is not None
     sentences = generate_explanation_sentences(target, candidate, [])
     assert any("foundational" in s.lower() for s in sentences)
+
+
+def test_unknown_skills_come_before_strong_ones() -> None:
+    skills = [
+        _skill("hashing", score=0.9, status=MasteryStatus.ASSESSED),
+        _skill("graphs", status=MasteryStatus.INSUFFICIENT),
+        _skill("two-pointers", score=0.3, status=MasteryStatus.ASSESSED),
+    ]
+    assert [item.skill_slug for item in rank_target_skills(skills)] == [
+        "two-pointers",
+        "graphs",
+        "hashing",
+    ]

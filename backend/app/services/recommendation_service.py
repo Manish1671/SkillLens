@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from app.core.enums import MasteryStatus
+from app.core.enums import ActivityKind, MasteryStatus
 from app.domain.recommendation import (
     STATE_COLD_START,
     STATE_NO_ELIGIBLE_PROBLEM,
@@ -11,9 +11,11 @@ from app.domain.recommendation import (
     CandidateProblemInput,
     PrerequisiteInput,
     SkillMasteryInput,
+    TargetSkillSelection,
     build_explanation_payload,
     evaluate_prerequisite_readiness,
     rank_candidates,
+    rank_target_skills,
     score_candidate,
     select_target_skill,
 )
@@ -194,73 +196,33 @@ class RecommendationService:
         source_attempt_id: UUID | None = None,
     ) -> NextRecommendationResponse:
         reference = datetime.now(UTC)
-        skill_inputs = self._build_skill_inputs(session, user_id)
-        target = select_target_skill(skill_inputs, explicit_skill_slug=target_skill_slug)
+        skill_inputs = self._build_skill_inputs(
+            session, user_id, coding_only=target_skill_slug is None
+        )
+        if target_skill_slug:
+            explicit = select_target_skill(skill_inputs, explicit_skill_slug=target_skill_slug)
+            targets = [explicit] if explicit else []
+        else:
+            targets = rank_target_skills(skill_inputs)
 
-        if target is None:
-            return NextRecommendationResponse(
+        # Walk the ranked targets so one blocked skill never leaves the learner with nothing.
+        blocked: NextRecommendationResponse | None = None
+        ranked: list = []
+        for target in targets:
+            ranked, prerequisites, problem = self._rank_for_target(
+                session, user_id, target, reference
+            )
+            if ranked:
+                break
+            blocked = blocked or problem
+        if not ranked:
+            return blocked or NextRecommendationResponse(
                 recommendation=None,
                 target_skill=None,
                 state=STATE_NO_ELIGIBLE_PROBLEM,
                 message="No skills with available problems were found.",
             )
-
         target_uuid = UUID(target.skill_id)
-        prerequisites = self._build_prerequisites(session, user_id, target_uuid)
-        readiness, eligible, _ = evaluate_prerequisite_readiness(prerequisites)
-
-        if not eligible:
-            return NextRecommendationResponse(
-                recommendation=None,
-                target_skill=self._target_skill_item_from_selection(session, user_id, target),
-                state=STATE_PREREQUISITE_BLOCKED,
-                message=(
-                    f"Prerequisites for {target.skill_name} are not ready yet. "
-                    "Strengthen prerequisite skills first."
-                ),
-            )
-
-        problems = self._skills.find_linked_published_problems(session, target_uuid)
-        if not problems:
-            return NextRecommendationResponse(
-                recommendation=None,
-                target_skill=self._target_skill_item_from_selection(session, user_id, target),
-                state=STATE_NO_ELIGIBLE_PROBLEM,
-                message=f"No published problems are linked to {target.skill_name}.",
-            )
-
-        problem_ids = [problem.id for problem in problems]
-        learner_states = self._problems.get_learner_states(session, user_id, problem_ids)
-        last_success = self._attempts.get_last_success_times(session, user_id, problem_ids)
-
-        scored = []
-        for problem in problems:
-            candidate = self._build_candidate_input(
-                problem,
-                target_uuid,
-                learner_states,
-                last_success,
-                reference,
-            )
-            if candidate is None:
-                continue
-            result = score_candidate(candidate, target, readiness, eligible)
-            if result is not None:
-                scored.append(result)
-
-        ranked = rank_candidates(scored)
-        if not ranked:
-            state = STATE_NO_ELIGIBLE_PROBLEM
-            message = "No eligible problems match your current readiness."
-            if target.selection_reason == "cold_start":
-                state = STATE_COLD_START
-                message = "Complete a foundational problem to build initial evidence."
-            return NextRecommendationResponse(
-                recommendation=None,
-                target_skill=self._target_skill_item_from_selection(session, user_id, target),
-                state=state,
-                message=message,
-            )
 
         generated_at = reference
         persisted: list[Recommendation] = []
@@ -289,13 +251,67 @@ class RecommendationService:
             message=None,
         )
 
-    def _build_skill_inputs(self, session: Session, user_id: UUID) -> list[SkillMasteryInput]:
+    def _rank_for_target(
+        self,
+        session: Session,
+        user_id: UUID,
+        target: TargetSkillSelection,
+        reference: datetime,
+    ) -> tuple[list, list[PrerequisiteInput], NextRecommendationResponse | None]:
+        """Ranked candidates for one skill, or the reason there are none."""
+
+        def nothing(state: str, message: str):
+            response = NextRecommendationResponse(
+                recommendation=None,
+                target_skill=self._target_skill_item_from_selection(session, user_id, target),
+                state=state,
+                message=message,
+            )
+            return [], [], response
+
+        skill_id = UUID(target.skill_id)
+        prerequisites = self._build_prerequisites(session, user_id, skill_id)
+        readiness, eligible, _ = evaluate_prerequisite_readiness(prerequisites)
+        if not eligible:
+            return nothing(
+                STATE_PREREQUISITE_BLOCKED,
+                f"Prerequisites for {target.skill_name} are not ready yet. "
+                "Strengthen prerequisite skills first.",
+            )
+
+        problems = self._skills.find_linked_published_problems(session, skill_id)
+        # Concept quizzes feed the assessment; practice prefers real problems when they exist.
+        coding = [item for item in problems if item.activity_kind == ActivityKind.CODING]
+        problems = coding or problems
+        problem_ids = [problem.id for problem in problems]
+        learner_states = self._problems.get_learner_states(session, user_id, problem_ids)
+        last_success = self._attempts.get_last_success_times(session, user_id, problem_ids)
+        scored = []
+        for problem in problems:
+            candidate = self._build_candidate_input(
+                problem, skill_id, learner_states, last_success, reference
+            )
+            if candidate is None:
+                continue
+            result = score_candidate(candidate, target, readiness, eligible)
+            if result is not None:
+                scored.append(result)
+        if not scored:
+            return nothing(
+                STATE_NO_ELIGIBLE_PROBLEM,
+                f"Every {target.skill_name} problem is already in progress.",
+            )
+        return rank_candidates(scored), prerequisites, None
+
+    def _build_skill_inputs(
+        self, session: Session, user_id: UUID, *, coding_only: bool = False
+    ) -> list[SkillMasteryInput]:
         skills = self._skills.list_all(session)
+        counts = self._skills.published_problem_counts(session, coding_only=coding_only)
         masteries = {row.skill_id: row for row in self._mastery.list_for_user(session, user_id)}
         inputs: list[SkillMasteryInput] = []
         for skill in skills:
             mastery = masteries.get(skill.id)
-            problem_count = self._skills.count_linked_published_problems(session, skill.id)
             inputs.append(
                 SkillMasteryInput(
                     skill_id=str(skill.id),
@@ -306,7 +322,7 @@ class RecommendationService:
                     score=float(mastery.score) if mastery else None,
                     confidence=float(mastery.confidence) if mastery else 0.0,
                     status=mastery.status if mastery else MasteryStatus.INSUFFICIENT,
-                    problem_count=problem_count,
+                    problem_count=counts.get(skill.id, 0),
                 )
             )
         return inputs

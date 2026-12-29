@@ -123,3 +123,17 @@ def test_normalize_database_url_accepts_hosted_postgres() -> None:
     neon = normalize_database_url("postgresql://u:p@ep-x.neon.tech/db")
     assert neon.startswith("postgresql+psycopg://")
     assert "sslmode=require" in neon
+
+
+def test_repeated_failed_logins_are_blocked(client) -> None:
+    from app.core.rate_limit import MAX_FAILURES, login_limiter
+
+    login_limiter.reset("limited@example.com|testclient")
+    account = {"email": "limited@example.com", "password": "password123"}
+    client.post("/api/auth/register", json={**account, "display_name": "L"})
+    wrong = {**account, "password": "wrong-password"}
+    codes = [client.post("/api/auth/login", json=wrong).status_code for _ in range(MAX_FAILURES)]
+    assert set(codes) == {401}
+    assert client.post("/api/auth/login", json=account).status_code == 429
+    login_limiter.reset("limited@example.com|testclient")
+    assert client.post("/api/auth/login", json=account).status_code == 200

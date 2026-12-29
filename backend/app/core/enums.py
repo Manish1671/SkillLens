@@ -49,6 +49,7 @@ class MasteryStatus(str, enum.Enum):
 class ReadinessDimension(str, enum.Enum):
     DSA = "dsa"
     CORE_CS = "core_cs"
+    APTITUDE = "aptitude"
     PROJECTS = "projects"
     INTERVIEW = "interview"
     PROFILE = "profile"
@@ -93,6 +94,8 @@ class PlacementActionKind(str, enum.Enum):
     DSA_PROBLEM = "dsa_problem"
     CS_QUIZ = "cs_quiz"
     ASSESS_DIMENSION = "assess_dimension"
+    APTITUDE_QUIZ = "aptitude_quiz"
+    PORTFOLIO_TASK = "portfolio_task"
 
 
 class AttemptEventType(str, enum.Enum):

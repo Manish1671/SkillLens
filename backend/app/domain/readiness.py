@@ -12,8 +12,9 @@ from app.core.enums import (
     ReadinessDimension,
 )
 
-# Coverage required before a dimension may show a score
-COVERAGE_SCORE_THRESHOLD = 0.40
+# Coverage required before a dimension may show a score. Three of fourteen DSA skills
+# (one assessment) is enough for a first score; confidence still scales with coverage.
+COVERAGE_SCORE_THRESHOLD = 0.20
 MIN_ASSESSED_FOR_SCORE = 3
 
 # Internal dimension maturity (not compared to the target bar)
@@ -33,6 +34,7 @@ LOW_GAP_CONFIDENCE = 0.40
 DIMENSION_DISPLAY_NAMES: dict[ReadinessDimension, str] = {
     ReadinessDimension.DSA: "DSA",
     ReadinessDimension.CORE_CS: "Core CS",
+    ReadinessDimension.APTITUDE: "Aptitude",
     ReadinessDimension.PROJECTS: "Projects",
     ReadinessDimension.INTERVIEW: "Interview",
     ReadinessDimension.PROFILE: "Profile",
@@ -41,6 +43,7 @@ DIMENSION_DISPLAY_NAMES: dict[ReadinessDimension, str] = {
 ALL_DIMENSIONS: tuple[ReadinessDimension, ...] = (
     ReadinessDimension.DSA,
     ReadinessDimension.CORE_CS,
+    ReadinessDimension.APTITUDE,
     ReadinessDimension.PROJECTS,
     ReadinessDimension.INTERVIEW,
     ReadinessDimension.PROFILE,
@@ -62,6 +65,8 @@ class SkillReadinessInput:
     score: float | None
     confidence: float
     evidence_count: int
+    # True when the score comes only from practice on other sites.
+    estimated: bool = False
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,8 @@ class DimensionReadinessResult:
     bottleneck_skill_slug: str | None
     strongest_skills: tuple[SkillHighlight, ...] = ()
     weakest_actionable_skill: SkillHighlight | None = None
+    self_reported: bool = False
+    estimated_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -275,6 +282,7 @@ def compute_dimension_readiness(
         bottleneck_skill_slug=bottleneck_slug,
         strongest_skills=strongest,
         weakest_actionable_skill=weakest,
+        estimated_count=sum(skill.estimated for skill in assessed),
     )
 
 
@@ -592,7 +600,11 @@ def explain_placement(
     gap_by_dim = {gap.dimension: gap for gap in gaps if gap.skill_slug is None}
     sentences: list[str] = []
 
-    for key in (ReadinessDimension.DSA, ReadinessDimension.CORE_CS):
+    for key in (
+        ReadinessDimension.DSA,
+        ReadinessDimension.CORE_CS,
+        ReadinessDimension.APTITUDE,
+    ):
         dim = dim_map.get(key)
         if dim is None:
             continue

@@ -24,6 +24,7 @@ from app.domain.attempt_sm import (
 )
 from app.domain.quiz import (
     QuizSpecError,
+    decode_quiz_response,
     encode_quiz_response,
     evaluate_quiz_selection,
     public_quiz_options,
@@ -44,6 +45,7 @@ from app.schemas.attempt import (
     AttemptProblemDetail,
     AttemptProblemSummary,
     AttemptResponse,
+    AttemptReview,
     RecordAttemptEventRequest,
     StartAttemptRequest,
     SubmitAttemptRequest,
@@ -331,6 +333,19 @@ class AttemptService:
             available_hints=[
                 AttemptHintMeta(id=str(hint.id), ordinal=hint.ordinal) for hint in hints
             ],
+            review=self._review(attempt, problem),
+        )
+
+    def _review(self, attempt: Attempt, problem: Problem) -> AttemptReview | None:
+        if attempt.status != AttemptStatus.SUBMITTED:
+            return None
+        if problem.activity_kind != ActivityKind.QUIZ:
+            return AttemptReview(solution_md=problem.solution_outline_md)
+        spec = problem.quiz_spec or {}
+        return AttemptReview(
+            selected_option=decode_quiz_response(attempt.code_text),
+            correct_option=spec.get("correct_option_id"),
+            explanation=spec.get("explanation"),
         )
 
     def _resolve_submission(
@@ -490,6 +505,7 @@ class AttemptService:
             hint_count=hint_count,
             activity_kind=problem.activity_kind,
             options=options,
+            code_spec=problem.code_spec,
         )
 
     def _enrich_event_response(

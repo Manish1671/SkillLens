@@ -8,4 +8,5 @@ def to_public_user(user: User) -> PublicUserResponse:
         email=user.email,
         display_name=user.display_name,
         created_at=user.created_at,
+        email_verified=user.email_verified_at is not None,
     )

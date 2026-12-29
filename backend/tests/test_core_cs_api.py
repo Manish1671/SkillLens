@@ -9,6 +9,8 @@ from app.models.skill import Skill
 from app.repositories.problem_repository import ProblemRepository
 from app.repositories.topic_repository import TopicRepository
 from app.seed.core_cs_data import CORE_CS_PROBLEMS, CORE_CS_SKILL_SLUGS
+from app.seed.quiz_bank import CORE_CS_EXTRA_SKILLS
+from app.seed.runner import ALL_PROBLEMS
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -77,7 +79,7 @@ def test_quiz_problem_uses_quiz_activity(seeded_client: TestClient) -> None:
 
 
 def test_answer_key_not_exposed_in_catalog(seeded_client: TestClient) -> None:
-    listing = seeded_client.get("/api/problems", params={"activity_kind": "quiz", "limit": 50})
+    listing = seeded_client.get("/api/problems", params={"activity_kind": "quiz", "limit": 100})
     detail = seeded_client.get("/api/problems/sql-inner-join-drop")
     for payload in (listing.json(), detail.json()):
         raw = str(payload)
@@ -87,22 +89,28 @@ def test_answer_key_not_exposed_in_catalog(seeded_client: TestClient) -> None:
         assert "answer_key" not in raw
 
 
+def _slugs(client: TestClient, **params) -> list[str]:
+    """Every page of a listing."""
+    slugs, cursor = [], None
+    while True:
+        query = {**params, "limit": 100, **({"cursor": cursor} if cursor else {})}
+        body = client.get("/api/problems", params=query).json()
+        slugs += [item["slug"] for item in body["items"]]
+        cursor = body["next_cursor"]
+        if not cursor:
+            return slugs
+
+
 def test_quiz_list_filter_and_topic_filter(seeded_client: TestClient) -> None:
-    quizzes = seeded_client.get("/api/problems", params={"activity_kind": "quiz", "limit": 50})
-    assert quizzes.status_code == 200
-    items = quizzes.json()["items"]
-    assert len(items) == len(CORE_CS_PROBLEMS)
-    assert all(item["activity_kind"] == "quiz" for item in items)
-
-    by_topic = seeded_client.get(
-        "/api/problems",
-        params={"topic": "core-cs-dbms", "activity_kind": "quiz", "limit": 50},
+    quizzes = [item for item in ALL_PROBLEMS if item.get("quiz_spec")]
+    assert sorted(_slugs(seeded_client, activity_kind="quiz")) == sorted(
+        item["slug"] for item in quizzes
     )
-    assert {item["slug"] for item in by_topic.json()["items"]} == {item["slug"] for item in items}
-
+    assert set(_slugs(seeded_client, topic="core-cs-dbms", activity_kind="quiz")) == {
+        item["slug"] for item in quizzes if item["topic_slug"] == "core-cs-dbms"
+    }
     coding = seeded_client.get("/api/problems")
     assert all(item["activity_kind"] == "coding" for item in coding.json()["items"])
-    assert len(coding.json()["items"]) == 20
 
 
 def test_quiz_correct_evaluated_server_side(seeded_client: TestClient, db_session: Session) -> None:
@@ -270,7 +278,7 @@ def test_core_cs_skills_mapped_only_to_core_cs(
     skills = {skill.id: skill.slug for skill in db_session.scalars(select(Skill)).all()}
     core = {skills[row.skill_id] for row in rows if row.dimension == "core_cs"}
     dsa = {skills[row.skill_id] for row in rows if row.dimension == "dsa"}
-    assert core == set(CORE_CS_SKILL_SLUGS)
+    assert core == {*CORE_CS_SKILL_SLUGS, *(item["slug"] for item in CORE_CS_EXTRA_SKILLS)}
     assert core.isdisjoint(dsa)
     assert "hashing" in dsa
 

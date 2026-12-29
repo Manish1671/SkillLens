@@ -15,9 +15,15 @@ if TYPE_CHECKING:
     from app.models.skill import Skill
     from app.models.user import User
 
-ACTION_KINDS = ("dsa_problem", "cs_quiz", "assess_dimension")
+ACTION_KINDS = (
+    "dsa_problem",
+    "cs_quiz",
+    "assess_dimension",
+    "aptitude_quiz",
+    "portfolio_task",
+)
 _ACTION_KIND_SQL = ", ".join(f"'{value}'" for value in ACTION_KINDS)
-DIMENSION_VALUES = ("dsa", "core_cs", "projects", "interview", "profile")
+DIMENSION_VALUES = ("dsa", "core_cs", "aptitude", "projects", "interview", "profile")
 _DIMENSION_SQL = ", ".join(f"'{value}'" for value in DIMENSION_VALUES)
 
 

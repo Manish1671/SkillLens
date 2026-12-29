@@ -25,6 +25,15 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-skilllens}:${POSTGRES_PASSWORD:-skilllens}@postgres:5432/${POSTGRES_DB:-skilllens}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       SKILLENS_DEMO_PASSWORD: ${SKILLENS_DEMO_PASSWORD:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      JOBS_SECRET: ${JOBS_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy

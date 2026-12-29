@@ -228,13 +228,21 @@ def test_deterministic_ranking_and_tie_breaking() -> None:
 
 def test_no_eligible_action() -> None:
     empty = compute_dimension_readiness(ReadinessDimension.PROJECTS, [])
+    placement = compute_placement_readiness(has_target=True, dimensions=[empty], requirements=[])
+    assert generate_candidates(placement, target_name="T") == []
+    assert score_and_rank([]) == []
+
+
+def test_portfolio_areas_become_tasks() -> None:
+    empty = compute_dimension_readiness(ReadinessDimension.PROJECTS, [])
     placement = compute_placement_readiness(
         has_target=True,
         dimensions=[empty],
-        requirements=[_req(ReadinessDimension.PROJECTS, 0.5, 0.1, False)],
+        requirements=[_req(ReadinessDimension.PROJECTS, 0.5, 0.15, False)],
     )
-    assert generate_candidates(placement, target_name="T") == []
-    assert score_and_rank([]) == []
+    [action] = score_and_rank(generate_candidates(placement, target_name="T"))
+    assert action.candidate.action_kind == PlacementActionKind.PORTFOLIO_TASK
+    assert action.explanation[0] == "Projects makes up 15% of your T score."
 
 
 def test_explanation_reason_codes() -> None:

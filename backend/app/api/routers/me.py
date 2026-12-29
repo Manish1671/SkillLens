@@ -8,7 +8,6 @@ from app.core.catalog_errors import NotFoundError
 from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.services import (
-    assessment_plan_service,
     assessment_service,
     attempt_service,
     placement_action_service,
@@ -16,7 +15,6 @@ from app.core.services import (
     recommendation_service,
 )
 from app.schemas.assessment import UserMasteryResponse, UserSkillDetailResponse
-from app.schemas.assessment_plan import AssessmentPlanResponse
 from app.schemas.attempt import AttemptListResponse
 from app.schemas.placement_action import (
     NextPlacementActionResponse,
@@ -112,15 +110,6 @@ def get_placement_action_detail(
     return detail
 
 
-@router.get("/assessment/plan", response_model=AssessmentPlanResponse)
-def get_assessment_plan(
-    db: Annotated[Session, Depends(get_db)],
-    current_user: CurrentUser,
-    dimension: Annotated[str | None, Query()] = None,
-) -> AssessmentPlanResponse:
-    return assessment_plan_service.get_plan(db, current_user.id, dimension=dimension)
-
-
 @router.get("/mastery", response_model=UserMasteryResponse)
 def get_my_mastery(
     db: Annotated[Session, Depends(get_db)],
@@ -159,13 +148,15 @@ def get_my_recommendations(
     target_skill: Annotated[str | None, Query(alias="target_skill")] = None,
     refresh: Annotated[bool, Query()] = False,
 ) -> RecommendationListResponse:
-    return recommendation_service.get_recommendations(
+    result = recommendation_service.get_recommendations(
         db,
         current_user.id,
         limit=limit,
         target_skill_slug=target_skill,
         refresh=refresh,
     )
+    db.commit()
+    return result
 
 
 @router.get("/recommendations/next", response_model=NextRecommendationResponse)
@@ -175,12 +166,14 @@ def get_next_recommendation(
     target_skill: Annotated[str | None, Query(alias="target_skill")] = None,
     refresh: Annotated[bool, Query()] = False,
 ) -> NextRecommendationResponse:
-    return recommendation_service.get_next(
+    result = recommendation_service.get_next(
         db,
         current_user.id,
         target_skill_slug=target_skill,
         refresh=refresh,
     )
+    db.commit()
+    return result
 
 
 @router.get("/recommendations/{recommendation_id}", response_model=RecommendationItem)

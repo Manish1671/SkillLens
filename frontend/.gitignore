@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Copied from node_modules by scripts/copy-assets.mjs
+/public/sql/
+/public/pdf/
+/public/java/
+/public/cpp/

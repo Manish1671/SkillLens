@@ -1,31 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
-
-import { Button } from "@/components/ui/Button";
-
-export default function Error({
-  error,
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
-  useEffect(() => {
-    console.error(error);
-  }, [error]);
-
+export default function ErrorPage({ reset }: { error: Error; reset: () => void }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-6">
-      <div className="max-w-md sl-card p-8 text-center">
-        <h1 className="text-lg font-semibold text-ink">Something went wrong</h1>
-        <p className="mt-2 text-sm text-muted">
-          The page failed to load. Please try again.
-        </p>
-        <Button className="mt-6" onClick={() => reset()}>
-          Try again
-        </Button>
-      </div>
-    </div>
+    <main className="mx-auto max-w-md px-4 py-24 text-center">
+      <h1 className="text-2xl">This page stopped working</h1>
+      <p className="mb-6 mt-2 text-muted">Your saved work is safe. Try loading the page again.</p>
+      <button type="button" className="btn btn-primary" onClick={reset}>
+        Try again
+      </button>
+    </main>
   );
 }

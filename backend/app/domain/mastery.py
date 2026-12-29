@@ -9,8 +9,10 @@ from app.core.enums import EvidencePolarity, MasteryStatus
 # Recency: 21-day half-life per approved architecture
 HALF_LIFE_DAYS = 21
 
-# Cold start: minimum effective weighted evidence before showing a score
-EFFECTIVE_EVIDENCE_THRESHOLD = 1.5
+# Cold start: minimum effective weighted evidence before showing a score.
+# Two direct results on a skill (0.72 + 0.65 at worst) must be enough, because the
+# placement assessment asks exactly two questions per skill.
+EFFECTIVE_EVIDENCE_THRESHOLD = 1.25
 
 # Prior stabilization — prevents one lucky attempt → near-perfect mastery
 PRIOR_SCORE = 0.35
@@ -67,12 +69,13 @@ def recency_weight(created_at: datetime, reference: datetime) -> float:
     return pow(2.0, -age_days / HALF_LIFE_DAYS)
 
 
-def _polarity_sign(polarity: EvidencePolarity) -> float:
-    if polarity == EvidencePolarity.POSITIVE:
-        return 1.0
-    if polarity == EvidencePolarity.NEGATIVE:
-        return -1.0
-    return 0.0
+# What each result is worth on the 0-1 scale. A wrong answer earns nothing rather than
+# cancelling a right one, so half right reads as about half, not close to zero.
+POLARITY_VALUE = {
+    EvidencePolarity.POSITIVE: 1.0,
+    EvidencePolarity.NEUTRAL: 0.5,
+    EvidencePolarity.NEGATIVE: 0.0,
+}
 
 
 def _clamp(value: float, low: float = SCORE_MIN, high: float = SCORE_MAX) -> float:
@@ -111,10 +114,8 @@ def compute_raw_score(evidence_items: list[EvidenceInput], reference: datetime) 
     weighted_sum = 0.0
     weight_total = 0.0
     for item in evidence_items:
-        recency = recency_weight(item.created_at, reference)
-        magnitude = abs(item.strength) * recency
-        signed = item.strength * _polarity_sign(item.polarity) * recency
-        weighted_sum += signed
+        magnitude = abs(item.strength) * recency_weight(item.created_at, reference)
+        weighted_sum += magnitude * POLARITY_VALUE[item.polarity]
         weight_total += magnitude
 
     denominator = weight_total + PRIOR_WEIGHT

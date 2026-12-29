@@ -1,0 +1,30 @@
+# Asks the site to send weekly reports and reminders that are due.
+# It does nothing until you add, under Settings > Secrets and variables > Actions:
+#   variable SITE_URL     e.g. https://your-site.onrender.com
+#   secret   JOBS_SECRET  the same value as on the server
+name: Send due emails
+
+on:
+  schedule:
+    - cron: "30 3 * * *" # 09:00 in India
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  send:
+    if: vars.SITE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Ask until nobody is left
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          JOBS_SECRET: ${{ secrets.JOBS_SECRET }}
+        run: |
+          for _ in $(seq 1 10); do
+            reply=$(curl --fail --silent --show-error --max-time 180 --retry 3 --retry-all-errors \
+              -X POST -H "X-Jobs-Secret: $JOBS_SECRET" "$SITE_URL/api/jobs/digest")
+            echo "$reply"
+            case "$reply" in *'"checked":0'*) break ;; esac
+          done

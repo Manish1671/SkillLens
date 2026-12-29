@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from app.core.enums import EvidencePolarity, MasteryStatus
+from app.core.enums import ActivityKind, EvidencePolarity, MasteryStatus
 from app.domain.evidence import (
     ProblemSkillInput,
     RecentFailureRecord,
@@ -19,6 +19,7 @@ from app.repositories.assessment_repository import (
     MasteryRepository,
     SnapshotRepository,
 )
+from app.repositories.planner_repository import PlannerRepository
 from app.repositories.problem_repository import ProblemRepository
 from app.repositories.skill_repository import SkillRepository
 from app.repositories.topic_repository import TopicRepository
@@ -49,6 +50,7 @@ class AssessmentService:
         problem_repository: ProblemRepository,
         topic_repository: TopicRepository,
         recommendation_service: "RecommendationService | None" = None,
+        planner_repository: PlannerRepository | None = None,
     ) -> None:
         self._evidence = evidence_repository
         self._mastery = mastery_repository
@@ -57,6 +59,7 @@ class AssessmentService:
         self._problems = problem_repository
         self._topics = topic_repository
         self._recommendations = recommendation_service
+        self._planner = planner_repository
 
     def process_submission(
         self,
@@ -64,6 +67,8 @@ class AssessmentService:
         user: User,
         attempt: Attempt,
         problem: Problem,
+        *,
+        recommend: bool = True,
     ) -> SubmitAssessmentOutcome:
         if self._evidence.exists_for_attempt(session, attempt.id):
             recommendation = None
@@ -74,6 +79,15 @@ class AssessmentService:
             )
 
         reference = attempt.submitted_at or datetime.now(UTC)
+        if self._planner is not None:
+            self._planner.schedule_problem(
+                session,
+                user.id,
+                problem.slug,
+                correct=bool(attempt.is_correct),
+                is_quiz=problem.activity_kind == ActivityKind.QUIZ,
+                today=reference.date(),
+            )
         problem_skills = self._build_problem_skill_inputs(problem)
         skill_ids = [UUID(link.skill_id) for link in problem_skills]
 
@@ -139,7 +153,7 @@ class AssessmentService:
         )
 
         recommendation: NextRecommendationResponse | None = None
-        if self._recommendations is not None:
+        if recommend and self._recommendations is not None:
             recommendation = self._recommendations.generate_for_submission(
                 session, user, attempt.id
             )

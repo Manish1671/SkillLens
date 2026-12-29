@@ -1,36 +1,20 @@
 from decimal import Decimal
 from uuid import uuid4
 
-from app.core.enums import AttemptStatus, Difficulty
+from app.core.enums import ActivityKind, AttemptStatus, Difficulty
 from app.models.attempt import Attempt
 from app.models.problem import Problem
 from app.repositories.problem_repository import ProblemRepository
 from app.repositories.topic_repository import TopicRepository
 from app.repositories.user_repository import UserRepository
+from app.seed.runner import ALL_PROBLEMS, ALL_SKILLS, ALL_TOPICS
 from fastapi.testclient import TestClient
 
-PUBLISHED_SLUGS_SORTED = [
-    "classic-binary-search",
-    "climbing-stairs",
-    "coin-change-min",
-    "contains-duplicate",
-    "count-islands",
-    "house-robber",
-    "longest-unique-substring",
-    "max-profit-single-trade",
-    "max-subarray-sum",
-    "max-tree-depth",
-    "merge-intervals",
-    "min-subarray-sum-target",
-    "pair-sum-lookup",
-    "product-except-self",
-    "queue-with-stacks",
-    "reverse-linked-list",
-    "search-rotated-array",
-    "sorted-pair-sum",
-    "three-sum-zero",
-    "valid-parentheses",
-]
+PUBLISHED_SLUGS_SORTED = sorted(
+    item["slug"]
+    for item in ALL_PROBLEMS
+    if item.get("activity_kind", ActivityKind.CODING) == ActivityKind.CODING
+)
 
 
 def register_and_login(client: TestClient, email: str, password: str = "password123") -> None:
@@ -45,7 +29,7 @@ def test_topics_endpoint(seeded_client: TestClient) -> None:
     response = seeded_client.get("/api/topics")
     assert response.status_code == 200
     topics = response.json()
-    assert len(topics) == 7
+    assert len(topics) == len(ALL_TOPICS)
     assert topics[0]["slug"] == "arrays-and-hashing"
     assert topics[0]["name"] == "Arrays & Hashing"
     assert any(topic["slug"] == "core-cs-dbms" for topic in topics)
@@ -55,7 +39,7 @@ def test_skills_endpoint(seeded_client: TestClient) -> None:
     response = seeded_client.get("/api/skills")
     assert response.status_code == 200
     skills = response.json()
-    assert len(skills) == 19
+    assert len(skills) == len(ALL_SKILLS)
     hashing = next(skill for skill in skills if skill["slug"] == "hashing")
     assert hashing["topic_slug"] == "arrays-and-hashing"
     assert len(hashing["prerequisite_skill_ids"]) == 1
@@ -72,10 +56,9 @@ def test_skill_detail_endpoint(seeded_client: TestClient) -> None:
 
 
 def test_problem_listing(seeded_client: TestClient) -> None:
-    response = seeded_client.get("/api/problems")
+    response = seeded_client.get("/api/problems", params={"limit": 2000})
     assert response.status_code == 200
     body = response.json()
-    assert len(body["items"]) == 20
     assert body["has_more"] is False
     assert body["next_cursor"] is None
     slugs = [item["slug"] for item in body["items"]]
@@ -137,8 +120,8 @@ def test_cursor_pagination(seeded_client: TestClient) -> None:
 def test_deterministic_pagination_ordering(seeded_client: TestClient) -> None:
     collected: list[str] = []
     cursor: str | None = None
-    for _ in range(10):
-        params: dict[str, str | int] = {"limit": 3}
+    for _ in range(len(PUBLISHED_SLUGS_SORTED)):
+        params: dict[str, str | int] = {"limit": 97}
         if cursor:
             params["cursor"] = cursor
         response = seeded_client.get("/api/problems", params=params)

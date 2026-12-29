@@ -136,7 +136,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("user_id", name="uq_learner_targets_user"),
     )
-    op.create_index("ix_learner_targets_profile_id", "learner_targets", ["profile_id"], unique=False)
+    op.create_index(
+        "ix_learner_targets_profile_id", "learner_targets", ["profile_id"], unique=False
+    )
     op.create_table(
         "dimension_skills",
         sa.Column("dimension", sa.String(length=32), nullable=False),
@@ -159,7 +161,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("dimension", "skill_id", name="uq_dimension_skills_dimension_skill"),
     )
-    op.create_index("ix_dimension_skills_dimension", "dimension_skills", ["dimension"], unique=False)
+    op.create_index(
+        "ix_dimension_skills_dimension", "dimension_skills", ["dimension"], unique=False
+    )
     op.create_index("ix_dimension_skills_skill_id", "dimension_skills", ["skill_id"], unique=False)
 
 

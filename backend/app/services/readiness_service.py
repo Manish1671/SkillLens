@@ -2,13 +2,28 @@ from uuid import UUID
 
 from app.core.catalog_errors import NotFoundError
 from app.core.enums import MasteryStatus, ReadinessDimension
+from app.domain.insights import (
+    ESTIMATE_CONFIDENCE,
+    ESTIMATE_EVIDENCE,
+    blend,
+    estimate_score,
+    guide_for,
+    practice_by_skill,
+)
 from app.domain.readiness import (
     ALL_DIMENSIONS,
+    DimensionReadinessResult,
     SkillReadinessInput,
     TargetRequirementInput,
     compute_dimension_readiness,
     compute_placement_readiness,
     explain_placement,
+)
+from app.domain.workspace import (
+    answer_rating,
+    interview_dimension,
+    profile_dimension,
+    projects_dimension,
 )
 from app.models.readiness import TargetProfile
 from app.models.user import User
@@ -19,6 +34,7 @@ from app.repositories.readiness_repository import (
     TargetProfileRepository,
 )
 from app.repositories.skill_repository import SkillRepository
+from app.repositories.workspace_repository import WorkspaceRepository
 from app.schemas.readiness import (
     BlockerResponse,
     DimensionReadinessResponse,
@@ -40,12 +56,14 @@ class ReadinessService:
         dimension_skills: DimensionSkillRepository,
         mastery: MasteryRepository,
         skills: SkillRepository,
+        workspace: WorkspaceRepository,
     ) -> None:
         self._profiles = profiles
         self._learner_targets = learner_targets
         self._dimension_skills = dimension_skills
         self._mastery = mastery
         self._skills = skills
+        self._workspace = workspace
 
     def list_profiles(self, session: Session) -> TargetProfileListResponse:
         items = [self._profile_summary(profile) for profile in self._profiles.list_all(session)]
@@ -105,31 +123,63 @@ class ReadinessService:
     def compute_placement(self, session: Session, user_id: UUID):
         return self._compute(session, user_id)
 
+    def skill_inputs(
+        self, session: Session, user_id: UUID, target_slug: str | None
+    ) -> dict[str, SkillReadinessInput]:
+        """Results measured here, topped up by practice on connected sites."""
+        masteries = {row.skill_id: row for row in self._mastery.list_for_user(session, user_id)}
+        practice = practice_by_skill(
+            [row.stats for row in self._workspace.list_accounts(session, user_id)]
+        )
+        inputs: dict[str, SkillReadinessInput] = {}
+        for skill in self._skills.list_all(session):
+            mastery = masteries.get(skill.id)
+            assessed = mastery is not None and mastery.status == MasteryStatus.ASSESSED
+            measured = float(mastery.score) if assessed else None
+            evidence = mastery.evidence_count if mastery is not None else 0
+            guide = guide_for(skill.slug, target_slug)
+            estimate = estimate_score(practice.get(skill.slug, 0), guide) if guide else None
+            score = blend(measured, evidence, estimate)
+            only_estimate = measured is None and estimate is not None
+            inputs[skill.slug] = SkillReadinessInput(
+                skill_slug=skill.slug,
+                skill_name=skill.name,
+                status=(
+                    MasteryStatus.ASSESSED if score is not None else MasteryStatus.INSUFFICIENT
+                ),
+                score=score,
+                confidence=(
+                    ESTIMATE_CONFIDENCE
+                    if only_estimate
+                    else float(mastery.confidence)
+                    if mastery is not None
+                    else 0.0
+                ),
+                evidence_count=ESTIMATE_EVIDENCE if only_estimate else evidence,
+                estimated=only_estimate,
+            )
+        return inputs
+
+    def skills_by_area(self, session: Session) -> dict[str, list[str]]:
+        """Area key -> skill slugs, in teaching order."""
+        skills = {skill.id: skill for skill in self._skills.list_all(session)}
+        areas: dict[str, list] = {}
+        for link in self._dimension_skills.list_all(session):
+            if link.skill_id in skills:
+                areas.setdefault(link.dimension, []).append(skills[link.skill_id])
+        return {
+            area: [item.slug for item in sorted(rows, key=lambda row: row.sort_order)]
+            for area, rows in areas.items()
+        }
+
     def _compute(self, session: Session, user_id: UUID):
         learner_target = self._learner_targets.get_for_user(session, user_id)
         profile = learner_target.profile if learner_target else None
 
         skills = self._skills.list_all(session)
-        masteries = {row.skill_id: row for row in self._mastery.list_for_user(session, user_id)}
         mapping = self._dimension_skills.list_all(session)
         skills_by_id = {skill.id: skill for skill in skills}
-
-        inputs_by_slug: dict[str, SkillReadinessInput] = {}
-        for skill in skills:
-            mastery = masteries.get(skill.id)
-            status = mastery.status if mastery else MasteryStatus.INSUFFICIENT
-            assessed = status == MasteryStatus.ASSESSED
-            score = float(mastery.score) if mastery is not None and assessed else None
-            confidence = float(mastery.confidence) if mastery is not None else 0.0
-            evidence_count = mastery.evidence_count if mastery is not None else 0
-            inputs_by_slug[skill.slug] = SkillReadinessInput(
-                skill_slug=skill.slug,
-                skill_name=skill.name,
-                status=status,
-                score=score,
-                confidence=confidence,
-                evidence_count=evidence_count,
-            )
+        inputs_by_slug = self.skill_inputs(session, user_id, profile.slug if profile else None)
 
         skills_by_dimension: dict[ReadinessDimension, list[SkillReadinessInput]] = {
             key: [] for key in ALL_DIMENSIONS
@@ -164,8 +214,10 @@ class ReadinessService:
                     )
                 )
 
+        workspace = self._workspace_dimensions(session, user_id)
         dimension_results = [
-            compute_dimension_readiness(
+            workspace.get(key)
+            or compute_dimension_readiness(
                 key,
                 skills_by_dimension[key],
                 critical_floors=critical_floors[key],
@@ -180,6 +232,30 @@ class ReadinessService:
         )
         return profile, placement
 
+    def _workspace_dimensions(
+        self, session: Session, user_id: UUID
+    ) -> dict[ReadinessDimension, DimensionReadinessResult]:
+        profile = self._workspace.get_profile(session, user_id)
+        results = (
+            projects_dimension(
+                [row.checks for row in self._workspace.list_projects(session, user_id)]
+            ),
+            interview_dimension(
+                [
+                    value
+                    for row in self._workspace.list_answers(session, user_id)
+                    if (value := answer_rating(row.rating, row.coach_score)) is not None
+                ]
+            ),
+            profile_dimension(
+                resume_checks=profile.resume_checks if profile else [],
+                has_resume=bool(profile and profile.resume_url),
+                has_linkedin=bool(profile and profile.linkedin_url),
+                providers={row.provider for row in self._workspace.list_accounts(session, user_id)},
+            ),
+        )
+        return {item.key: item for item in results}
+
     def _profile_summary(self, profile: TargetProfile) -> TargetProfileSummary:
         return TargetProfileSummary(
             slug=profile.slug,
@@ -188,7 +264,7 @@ class ReadinessService:
         )
 
     def _dimension_response(self, item, gap=None) -> DimensionReadinessResponse:
-        extra_skills = item.key in {ReadinessDimension.DSA, ReadinessDimension.CORE_CS}
+        extra_skills = not item.self_reported
         return DimensionReadinessResponse(
             key=item.key,
             display_name=item.display_name,
@@ -221,6 +297,7 @@ class ReadinessService:
             ),
             target_min_score=gap.required if gap is not None else None,
             requirement_status=gap.status if gap is not None else None,
+            self_reported=item.self_reported,
         )
 
     def _blocker_response(self, item) -> BlockerResponse:

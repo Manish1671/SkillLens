@@ -9,10 +9,10 @@ describe("safeInternalPath", () => {
   });
 
   it("rejects open redirects", () => {
-    expect(safeInternalPath("https://evil.example")).toBe("/");
-    expect(safeInternalPath("//evil.example")).toBe("/");
-    expect(safeInternalPath("/\\evil")).toBe("/");
-    expect(safeInternalPath(null)).toBe("/");
+    expect(safeInternalPath("https://evil.example")).toBe("/dashboard");
+    expect(safeInternalPath("//evil.example")).toBe("/dashboard");
+    expect(safeInternalPath("/\\evil")).toBe("/dashboard");
+    expect(safeInternalPath(null)).toBe("/dashboard");
   });
 
   it("builds a login href with next", () => {

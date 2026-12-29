@@ -88,4 +88,5 @@ class ProblemDetailResponse(BaseModel):
     skills: list[ProblemSkillLink]
     hint_count: int
     options: list[QuizOptionPublic] | None = None
+    code_spec: dict | None = None
     learner_state: LearnerProblemState | None = None

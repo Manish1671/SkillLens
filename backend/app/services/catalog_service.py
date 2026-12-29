@@ -157,6 +157,7 @@ class CatalogService:
             skills=self._to_problem_skills(problem),
             hint_count=hint_count,
             options=self._public_quiz_options(problem),
+            code_spec=problem.code_spec,
             learner_state=self._to_learner_state(learner_states.get(problem.id)),
         )
 

@@ -203,3 +203,18 @@ def test_confidence_decreases_with_inconsistency() -> None:
         EvidenceInput(EvidencePolarity.NEGATIVE, 0.6, now - timedelta(days=2), FAILED_ATTEMPT),
     ]
     assert compute_confidence(consistent, now) > compute_confidence(mixed, now)
+
+
+def test_score_reads_as_the_share_of_right_answers() -> None:
+    now = datetime.now(UTC)
+
+    def score(right: int, wrong: int) -> float:
+        results = [(EvidencePolarity.POSITIVE, 0.72)] * right
+        results += [(EvidencePolarity.NEGATIVE, 0.65)] * wrong
+        items = [EvidenceInput(polarity, strength, now, "x") for polarity, strength in results]
+        return compute_raw_score(items, now)
+
+    assert 0.4 <= score(1, 1) <= 0.5
+    assert 0.65 <= score(4, 1) <= 0.8
+    assert 0 < score(0, 2) < 0.2
+    assert score(0, 2) < score(1, 1) < score(2, 0) < score(5, 0) < 1

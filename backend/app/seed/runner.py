@@ -1,12 +1,15 @@
 from collections import defaultdict
 from decimal import Decimal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.enums import ActivityKind
 from app.models import Hint, Problem, ProblemSkill, Skill, SkillDependency, Topic
 from app.models.readiness import DimensionSkill, TargetProfile, TargetRequirement
+from app.seed.coding_bank import CODE_SPECS, EXTRA_PROBLEMS
+from app.seed.coding_bank_more import MORE_PROBLEMS, MORE_SPECS
+from app.seed.coding_bank_sheet import SHEET_PROBLEMS, SHEET_SPECS
 from app.seed.core_cs_data import (
     CORE_CS_DEPENDENCIES,
     CORE_CS_PROBLEMS,
@@ -15,11 +18,38 @@ from app.seed.core_cs_data import (
     CORE_CS_TOPIC,
 )
 from app.seed.data import PROBLEMS, SKILL_DEPENDENCIES, SKILLS, TOPICS
+from app.seed.quiz_bank import (
+    APTITUDE_SKILLS,
+    CORE_CS_EXTRA_SKILLS,
+    EXTRA_TOPICS,
+    QUIZ_BANK,
+    SQL_EXPLANATIONS,
+)
+from app.seed.quiz_bank_more import MORE_QUIZZES
 from app.seed.readiness_data import TARGET_PROFILES
+from app.seed.sql_bank import SQL_PROBLEMS, SQL_SPECS
+from app.seed.sql_bank_more import MORE_SQL_PROBLEMS, MORE_SQL_SPECS
 
-ALL_TOPICS = [*TOPICS, CORE_CS_TOPIC]
-ALL_SKILLS = [*SKILLS, *CORE_CS_SKILLS]
-ALL_PROBLEMS = [*PROBLEMS, *CORE_CS_PROBLEMS]
+ALL_TOPICS = [*TOPICS, CORE_CS_TOPIC, *EXTRA_TOPICS]
+ALL_SKILLS = [*SKILLS, *CORE_CS_SKILLS, *CORE_CS_EXTRA_SKILLS, *APTITUDE_SKILLS]
+ALL_PROBLEMS = [
+    *PROBLEMS,
+    *EXTRA_PROBLEMS,
+    *MORE_PROBLEMS,
+    *SHEET_PROBLEMS,
+    *SQL_PROBLEMS,
+    *MORE_SQL_PROBLEMS,
+    *CORE_CS_PROBLEMS,
+    *QUIZ_BANK,
+    *MORE_QUIZZES,
+]
+ALL_CODE_SPECS = {
+    **CODE_SPECS,
+    **MORE_SPECS,
+    **SHEET_SPECS,
+    **SQL_SPECS,
+    **MORE_SQL_SPECS,
+}
 ALL_DEPENDENCIES = [*SKILL_DEPENDENCIES, *CORE_CS_DEPENDENCIES]
 
 
@@ -51,96 +81,130 @@ def validate_skill_graph_is_acyclic(dependencies: list[tuple[str, str]]) -> None
         dfs(node)
 
 
-def clear_catalog(session: Session) -> None:
-    session.execute(delete(DimensionSkill))
-    session.execute(delete(TargetRequirement).where(TargetRequirement.skill_id.is_not(None)))
-    session.execute(delete(Hint))
-    session.execute(delete(ProblemSkill))
-    session.execute(delete(Problem))
-    session.execute(delete(SkillDependency))
-    session.execute(delete(Skill))
-    session.execute(delete(Topic))
+def _upsert_all(session: Session, model, values_by_slug: dict[str, dict]) -> dict:
+    """Update rows that share a slug and create the rest. Row ids never change."""
+    rows = {row.slug: row for row in session.scalars(select(model))}
+    for slug, values in values_by_slug.items():
+        row = rows.get(slug)
+        if row is None:
+            rows[slug] = model(slug=slug, **values)
+            session.add(rows[slug])
+            continue
+        for name, value in values.items():
+            if getattr(row, name) != value:
+                setattr(row, name, value)
+    session.flush()
+    return {slug: rows[slug] for slug in values_by_slug}
+
+
+def _sync_hints(session: Session, problem_by_slug: dict[str, Problem]) -> None:
+    existing = {(hint.problem_id, hint.ordinal): hint for hint in session.scalars(select(Hint))}
+    for item in ALL_PROBLEMS:
+        problem_id = problem_by_slug[item["slug"]].id
+        for ordinal, body in enumerate(item["hints"], start=1):
+            hint = existing.pop((problem_id, ordinal), None)
+            if hint is None:
+                session.add(Hint(problem_id=problem_id, ordinal=ordinal, body_md=body))
+            elif hint.body_md != body:
+                hint.body_md = body
+    current = {problem.id for problem in problem_by_slug.values()}
+    for hint in existing.values():
+        if hint.problem_id in current:
+            session.delete(hint)
+
+
+def _quiz_spec(problem_data: dict) -> dict | None:
+    spec = problem_data.get("quiz_spec")
+    if spec is None:
+        return None
+    explanation = SQL_EXPLANATIONS.get(problem_data["slug"])
+    return {**spec, "explanation": explanation} if explanation else spec
 
 
 def seed_catalog(session: Session, commit: bool = True) -> dict[str, int]:
+    """Bring the catalog in line with the files in this package.
+
+    Safe on a live database: rows are matched by slug and updated in place, and content
+    that has been removed is unpublished rather than deleted, so attempts stay valid.
+    """
     validate_skill_graph_is_acyclic(ALL_DEPENDENCIES)
 
-    clear_catalog(session)
+    topic_by_slug = _upsert_all(
+        session,
+        Topic,
+        {
+            item["slug"]: {"name": item["name"], "sort_order": item["sort_order"]}
+            for item in ALL_TOPICS
+        },
+    )
+    skill_by_slug = _upsert_all(
+        session,
+        Skill,
+        {
+            item["slug"]: {
+                "name": item["name"],
+                "topic_id": topic_by_slug[item["topic_slug"]].id,
+                "description": item["description"],
+                "is_foundational": item["is_foundational"],
+                "sort_order": item["sort_order"],
+            }
+            for item in ALL_SKILLS
+        },
+    )
+    problem_by_slug = _upsert_all(
+        session,
+        Problem,
+        {
+            item["slug"]: {
+                "title": item["title"],
+                "prompt_md": item["prompt_md"],
+                "difficulty": item["difficulty"],
+                "estimated_minutes": 1 if item.get("quiz_spec") else item["estimated_minutes"],
+                "topic_id": topic_by_slug[item["topic_slug"]].id,
+                "is_published": True,
+                "solution_outline_md": item["solution_outline_md"],
+                "activity_kind": item.get("activity_kind", ActivityKind.CODING),
+                "quiz_spec": _quiz_spec(item),
+                "code_spec": ALL_CODE_SPECS.get(item["slug"]),
+            }
+            for item in ALL_PROBLEMS
+        },
+    )
 
-    topic_by_slug: dict[str, Topic] = {}
-    for topic_data in ALL_TOPICS:
-        topic = Topic(
-            slug=topic_data["slug"],
-            name=topic_data["name"],
-            sort_order=topic_data["sort_order"],
+    # Link rows carry no learner data, so they are rebuilt from scratch.
+    session.execute(delete(SkillDependency))
+    session.execute(delete(ProblemSkill))
+    session.add_all(
+        SkillDependency(
+            prerequisite_skill_id=skill_by_slug[prereq_slug].id,
+            skill_id=skill_by_slug[skill_slug].id,
         )
-        session.add(topic)
-        topic_by_slug[topic.slug] = topic
-    session.flush()
-
-    skill_by_slug: dict[str, Skill] = {}
-    for skill_data in ALL_SKILLS:
-        skill = Skill(
-            slug=skill_data["slug"],
-            name=skill_data["name"],
-            topic_id=topic_by_slug[skill_data["topic_slug"]].id,
-            description=skill_data["description"],
-            is_foundational=skill_data["is_foundational"],
-            sort_order=skill_data["sort_order"],
+        for prereq_slug, skill_slug in ALL_DEPENDENCIES
+    )
+    session.add_all(
+        ProblemSkill(
+            problem_id=problem_by_slug[item["slug"]].id,
+            skill_id=skill_by_slug[link["skill_slug"]].id,
+            weight=Decimal(str(link["weight"])),
         )
-        session.add(skill)
-        skill_by_slug[skill.slug] = skill
-    session.flush()
+        for item in ALL_PROBLEMS
+        for link in item["skills"]
+    )
+    _sync_hints(session, problem_by_slug)
 
-    for prereq_slug, skill_slug in ALL_DEPENDENCIES:
-        session.add(
-            SkillDependency(
-                prerequisite_skill_id=skill_by_slug[prereq_slug].id,
-                skill_id=skill_by_slug[skill_slug].id,
-            )
-        )
-
-    for problem_data in ALL_PROBLEMS:
-        activity_kind = problem_data.get("activity_kind", ActivityKind.CODING)
-        problem = Problem(
-            slug=problem_data["slug"],
-            title=problem_data["title"],
-            prompt_md=problem_data["prompt_md"],
-            difficulty=problem_data["difficulty"],
-            estimated_minutes=problem_data["estimated_minutes"],
-            topic_id=topic_by_slug[problem_data["topic_slug"]].id,
-            is_published=True,
-            solution_outline_md=problem_data["solution_outline_md"],
-            activity_kind=activity_kind,
-            quiz_spec=problem_data.get("quiz_spec"),
-        )
-        session.add(problem)
-        session.flush()
-
-        for skill_link in problem_data["skills"]:
-            session.add(
-                ProblemSkill(
-                    problem_id=problem.id,
-                    skill_id=skill_by_slug[skill_link["skill_slug"]].id,
-                    weight=Decimal(str(skill_link["weight"])),
-                )
-            )
-
-        for ordinal, hint_body in enumerate(problem_data["hints"], start=1):
-            session.add(
-                Hint(
-                    problem_id=problem.id,
-                    ordinal=ordinal,
-                    body_md=hint_body,
-                )
-            )
-
+    session.execute(
+        update(Problem)
+        .where(Problem.slug.not_in([item["slug"] for item in ALL_PROBLEMS]))
+        .values(is_published=False)
+    )
     session.flush()
 
     seed_readiness_config(session, skill_by_slug)
 
     if commit:
         session.commit()
+    # Relationship collections loaded earlier would still show the old links.
+    session.expire_all()
 
     return {
         "topics": session.scalar(select(func.count()).select_from(Topic)) or 0,
@@ -155,9 +219,15 @@ def seed_catalog(session: Session, commit: bool = True) -> dict[str, int]:
 
 def seed_readiness_config(session: Session, skill_by_slug: dict[str, Skill]) -> None:
     session.execute(delete(DimensionSkill))
-    core_cs = set(CORE_CS_SKILL_SLUGS)
+    core_cs = {*CORE_CS_SKILL_SLUGS, *(item["slug"] for item in CORE_CS_EXTRA_SKILLS)}
+    aptitude = {item["slug"] for item in APTITUDE_SKILLS}
     for skill in skill_by_slug.values():
-        dimension = "core_cs" if skill.slug in core_cs else "dsa"
+        if skill.slug in core_cs:
+            dimension = "core_cs"
+        elif skill.slug in aptitude:
+            dimension = "aptitude"
+        else:
+            dimension = "dsa"
         session.add(DimensionSkill(dimension=dimension, skill_id=skill.id))
     session.flush()
 

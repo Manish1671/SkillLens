@@ -46,6 +46,7 @@ COLD_START_FOUNDATIONAL_SLUGS = ("arrays", "linked-lists", "trees")
 # Reason codes
 REASON_WEAK_SKILL = "weak_skill"
 REASON_COLD_START = "cold_start"
+REASON_UNEXPLORED = "unexplored_skill"
 REASON_PREREQUISITE_READY = "prerequisite_ready"
 REASON_PREREQUISITE_BLOCKED = "prerequisite_blocked"
 REASON_DIFFICULTY_FIT = "difficulty_fit"
@@ -233,82 +234,60 @@ def weakness_score(skill_score: float | None, skill_status: MasteryStatus) -> fl
     return round(1.0 - skill_score, 4)
 
 
+def _selection(skill: SkillMasteryInput, reason: str) -> TargetSkillSelection:
+    return TargetSkillSelection(
+        skill_id=skill.skill_id,
+        skill_slug=skill.skill_slug,
+        skill_name=skill.skill_name,
+        score=skill.score,
+        confidence=skill.confidence,
+        status=skill.status,
+        selection_reason=reason,
+    )
+
+
+def rank_target_skills(skills: list[SkillMasteryInput]) -> list[TargetSkillSelection]:
+    """Order skills to practise: fix weak ones, then explore unknown ones, then polish.
+
+    Without the middle step a learner with one strong assessed skill would be sent back
+    to that same skill forever.
+    """
+    usable = [skill for skill in skills if skill.problem_count > 0]
+    assessed = sorted(
+        (s for s in usable if s.status == MasteryStatus.ASSESSED),
+        key=lambda s: (s.score if s.score is not None else 1.0, s.sort_order, s.skill_slug),
+    )
+    unknown = [s for s in usable if s.status != MasteryStatus.ASSESSED]
+    explore_reason = REASON_UNEXPLORED if assessed else REASON_COLD_START
+
+    def explore_key(skill: SkillMasteryInput) -> tuple:
+        slug = skill.skill_slug
+        starter = skill.is_foundational and slug in COLD_START_FOUNDATIONAL_SLUGS
+        order = COLD_START_FOUNDATIONAL_SLUGS.index(slug) if starter else 0
+        return (0 if starter else 1, order, skill.sort_order, slug)
+
+    weak = [s for s in assessed if (s.score or 0) < MASTERY_MODERATE_THRESHOLD]
+    solid = [s for s in assessed if (s.score or 0) >= MASTERY_MODERATE_THRESHOLD]
+    return [
+        *(_selection(s, REASON_WEAK_SKILL) for s in weak),
+        *(_selection(s, explore_reason) for s in sorted(unknown, key=explore_key)),
+        *(_selection(s, REASON_WEAK_SKILL) for s in solid),
+    ]
+
+
 def select_target_skill(
     skills: list[SkillMasteryInput],
     *,
     explicit_skill_slug: str | None = None,
 ) -> TargetSkillSelection | None:
     """Pick the highest-priority skill to target for recommendations."""
-    if not skills:
-        return None
-
     if explicit_skill_slug:
         for skill in skills:
             if skill.skill_slug == explicit_skill_slug and skill.problem_count > 0:
-                return TargetSkillSelection(
-                    skill_id=skill.skill_id,
-                    skill_slug=skill.skill_slug,
-                    skill_name=skill.skill_name,
-                    score=skill.score,
-                    confidence=skill.confidence,
-                    status=skill.status,
-                    selection_reason=REASON_WEAK_SKILL,
-                )
+                return _selection(skill, REASON_WEAK_SKILL)
         return None
-
-    assessed = [s for s in skills if s.status == MasteryStatus.ASSESSED and s.problem_count > 0]
-    if assessed:
-        assessed.sort(
-            key=lambda s: (s.score if s.score is not None else 1.0, s.sort_order, s.skill_slug)
-        )
-        weakest = assessed[0]
-        return TargetSkillSelection(
-            skill_id=weakest.skill_id,
-            skill_slug=weakest.skill_slug,
-            skill_name=weakest.skill_name,
-            score=weakest.score,
-            confidence=weakest.confidence,
-            status=weakest.status,
-            selection_reason=REASON_WEAK_SKILL,
-        )
-
-    # Cold start — no assessed skills with problems
-    foundational = [
-        s
-        for s in skills
-        if s.is_foundational
-        and s.problem_count > 0
-        and s.skill_slug in COLD_START_FOUNDATIONAL_SLUGS
-    ]
-    foundational.sort(
-        key=lambda s: (COLD_START_FOUNDATIONAL_SLUGS.index(s.skill_slug), s.sort_order)
-    )
-    if foundational:
-        chosen = foundational[0]
-        return TargetSkillSelection(
-            skill_id=chosen.skill_id,
-            skill_slug=chosen.skill_slug,
-            skill_name=chosen.skill_name,
-            score=chosen.score,
-            confidence=chosen.confidence,
-            status=chosen.status,
-            selection_reason=REASON_COLD_START,
-        )
-
-    with_problems = [s for s in skills if s.problem_count > 0]
-    if not with_problems:
-        return None
-    with_problems.sort(key=lambda s: (s.sort_order, s.skill_slug))
-    chosen = with_problems[0]
-    return TargetSkillSelection(
-        skill_id=chosen.skill_id,
-        skill_slug=chosen.skill_slug,
-        skill_name=chosen.skill_name,
-        score=chosen.score,
-        confidence=chosen.confidence,
-        status=chosen.status,
-        selection_reason=REASON_COLD_START,
-    )
+    ranked = rank_target_skills(skills)
+    return ranked[0] if ranked else None
 
 
 def score_candidate(
@@ -344,8 +323,8 @@ def score_candidate(
     )
 
     reason_codes: list[str] = []
-    if target.selection_reason == REASON_COLD_START:
-        reason_codes.append(REASON_COLD_START)
+    if target.selection_reason in {REASON_COLD_START, REASON_UNEXPLORED}:
+        reason_codes.append(target.selection_reason)
     else:
         reason_codes.append(REASON_WEAK_SKILL)
     reason_codes.append(REASON_PREREQUISITE_READY)
@@ -413,7 +392,7 @@ def generate_explanation_sentences(
             f"You are getting started — {target.skill_name} is a foundational skill "
             "with approachable problems."
         )
-    elif target.score is not None:
+    elif target.status == MasteryStatus.ASSESSED and target.score is not None:
         pct = int(target.score * 100)
         sentences.append(
             f"Your {target.skill_name} skill is currently one of your weaker assessed "
@@ -421,7 +400,8 @@ def generate_explanation_sentences(
         )
     else:
         sentences.append(
-            f"{target.skill_name} needs more practice — this problem helps build evidence."
+            f"{target.skill_name} has not been measured yet. "
+            "This problem starts building evidence."
         )
 
     if prerequisites:

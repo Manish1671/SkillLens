@@ -5,7 +5,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routers import attempts, auth, health, me, problems, skills, target_profiles, topics
+from app.api.routers import (
+    attempts,
+    auth,
+    cohorts,
+    health,
+    insights,
+    interview,
+    jobs,
+    me,
+    problems,
+    skills,
+    target_profiles,
+    topics,
+    workspace,
+)
 from app.core.config import settings
 from app.core.exceptions import AppError
 from app.core.logging_config import setup_logging
@@ -19,7 +33,7 @@ validate_production_settings()
 app = FastAPI(
     title="SkillLens API",
     version="0.1.0",
-    description="Evidence-based adaptive learning platform API",
+    description="Placement preparation API",
 )
 
 if settings.cors_origin_list:
@@ -49,7 +63,11 @@ async def validation_error_handler(_request: Request, exc: RequestValidationErro
         content={
             "detail": "Validation error",
             "code": "validation_error",
-            "errors": exc.errors(),
+            # Leave out "ctx" (not always JSON) and "input" (may contain a password).
+            "errors": [
+                {"type": item["type"], "loc": item["loc"], "msg": item["msg"]}
+                for item in exc.errors()
+            ],
         },
     )
 
@@ -74,3 +92,8 @@ app.include_router(problems.router, prefix="/api")
 app.include_router(attempts.router, prefix="/api")
 app.include_router(target_profiles.router, prefix="/api")
 app.include_router(me.router, prefix="/api")
+app.include_router(workspace.router, prefix="/api")
+app.include_router(insights.router, prefix="/api")
+app.include_router(interview.router, prefix="/api")
+app.include_router(cohorts.router, prefix="/api")
+app.include_router(jobs.router, prefix="/api")

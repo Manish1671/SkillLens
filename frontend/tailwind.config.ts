@@ -1,67 +1,40 @@
 import type { Config } from "tailwindcss";
 
+const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
+
 export default {
-  content: [
-    "./pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./app/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
+  content: ["./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
-        surface: "var(--surface)",
-        "surface-muted": "var(--surface-muted)",
-        border: "var(--border)",
-        "border-strong": "var(--border-strong)",
-        ink: "var(--foreground)",
-        muted: "var(--muted)",
-        "muted-light": "var(--muted-light)",
-        accent: {
-          DEFAULT: "var(--accent)",
-          hover: "var(--accent-hover)",
-          soft: "var(--accent-soft)",
-        },
-        success: {
-          DEFAULT: "var(--success)",
-          soft: "var(--success-soft)",
-        },
-        warning: {
-          DEFAULT: "var(--warning)",
-          soft: "var(--warning-soft)",
-        },
-        danger: {
-          DEFAULT: "var(--danger)",
-          soft: "var(--danger-soft)",
-        },
+        page: token("page"),
+        surface: token("surface"),
+        sunken: token("sunken"),
+        line: token("line"),
+        ink: { DEFAULT: token("ink"), on: token("ink-on") },
+        muted: token("muted"),
+        board: { DEFAULT: token("board"), raised: token("board-raised"), text: token("board-text") },
+        good: { DEFAULT: token("good"), soft: token("good-soft") },
+        warn: { DEFAULT: token("warn"), soft: token("warn-soft") },
+        bad: { DEFAULT: token("bad"), soft: token("bad-soft") },
+        // The colour of the nearest [data-area]. See globals.css.
+        tone: { DEFAULT: token("tone"), on: token("tone-on") },
       },
       fontFamily: {
-        sans: ["var(--font-geist-sans)", "system-ui", "sans-serif"],
-        mono: ["var(--font-geist-mono)", "ui-monospace", "monospace"],
+        sans: ["var(--font-body)", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "var(--font-body)", "sans-serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
       boxShadow: {
-        sm: "var(--shadow-sm)",
-        md: "var(--shadow-md)",
-        lg: "var(--shadow-lg)",
-        glow: "0 0 40px var(--accent-glow)",
-      },
-      borderRadius: {
-        xl: "var(--radius-lg)",
-      },
-      animation: {
-        "fade-in": "fadeIn 0.4s ease-out",
-        "slide-up": "slideUp 0.4s ease-out",
+        lift: "0 12px 32px -12px rgb(0 0 0 / 0.28), 0 2px 6px -2px rgb(0 0 0 / 0.12)",
       },
       keyframes: {
-        fadeIn: {
-          "0%": { opacity: "0" },
-          "100%": { opacity: "1" },
-        },
-        slideUp: {
-          "0%": { opacity: "0", transform: "translateY(8px)" },
-          "100%": { opacity: "1", transform: "translateY(0)" },
-        },
+        rise: { from: { opacity: "0", transform: "translateY(6px)" }, to: { opacity: "1", transform: "none" } },
+        draw: { from: { strokeDasharray: "0 2" } },
+      },
+      animation: {
+        rise: "rise 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both",
+        draw: "draw 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both",
       },
     },
   },

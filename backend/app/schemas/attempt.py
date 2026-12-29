@@ -59,6 +59,7 @@ class AttemptProblemDetail(BaseModel):
     hint_count: int
     activity_kind: ActivityKind = ActivityKind.CODING
     options: list[QuizOptionPublic] | None = None
+    code_spec: dict | None = None
 
 
 class AttemptHintMeta(BaseModel):
@@ -106,11 +107,21 @@ class AttemptEventResponse(BaseModel):
     hint_body_md: str | None = None
 
 
+class AttemptReview(BaseModel):
+    """Answers and explanations. Only sent once an attempt has been submitted."""
+
+    selected_option: str | None = None
+    correct_option: str | None = None
+    explanation: str | None = None
+    solution_md: str | None = None
+
+
 class AttemptDetailResponse(BaseModel):
     attempt: AttemptResponse
     problem: AttemptProblemDetail
     events: list[AttemptEventResponse]
     available_hints: list[AttemptHintMeta]
+    review: AttemptReview | None = None
 
 
 class SubmitAttemptResponse(AttemptResponse):

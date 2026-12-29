@@ -34,7 +34,7 @@ def list_problems(
     ] = ActivityKindQuery.CODING,
     q: Annotated[str | None, Query(description="Search title or slug")] = None,
     cursor: Annotated[str | None, Query(description="Pagination cursor (problem slug)")] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    limit: Annotated[int, Query(ge=1, le=2000)] = 20,
 ) -> ProblemListResponse:
     return catalog_service.list_problems(
         db,

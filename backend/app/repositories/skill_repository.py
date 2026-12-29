@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from app.core.enums import ActivityKind
 from app.models.problem import Problem, ProblemSkill
 from app.models.skill import Skill, SkillDependency
 from sqlalchemy import func, select
@@ -57,6 +58,19 @@ class SkillRepository:
             .unique()
             .all()
         )
+
+    def published_problem_counts(
+        self, session: Session, *, coding_only: bool = False
+    ) -> dict[UUID, int]:
+        stmt = (
+            select(ProblemSkill.skill_id, func.count(Problem.id))
+            .join(Problem, Problem.id == ProblemSkill.problem_id)
+            .where(Problem.is_published.is_(True))
+            .group_by(ProblemSkill.skill_id)
+        )
+        if coding_only:
+            stmt = stmt.where(Problem.activity_kind == ActivityKind.CODING)
+        return {row[0]: int(row[1]) for row in session.execute(stmt).all()}
 
     def count_linked_published_problems(self, session: Session, skill_id: UUID) -> int:
         count = session.scalar(

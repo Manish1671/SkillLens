@@ -1,8 +1,7 @@
 """Idempotent startup seed for production (Render cold starts).
 
-`python -m app.seed` wipes the catalog. That is fine locally, but after the first
-deploy it fails: learner attempts keep RESTRICT foreign keys on problems, so the
-process never binds PORT and Render stays on "Application loading".
+The catalog sync matches rows by slug, so new questions and edits reach a live
+database on the next deploy without touching learner data.
 """
 
 from __future__ import annotations
@@ -14,15 +13,11 @@ from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
 from app.models.attempt import Attempt
-from app.models.problem import Problem
 from app.models.user import User
 from app.seed.demo_runner import seed_demo_account
 from app.seed.demo_script import DEMO_EMAIL, DEMO_PASSWORD_ENV
+from app.seed.rescore import rescore_mastery
 from app.seed.runner import run_seed
-
-
-def catalog_is_empty(session: Session) -> bool:
-    return (session.scalar(select(func.count()).select_from(Problem)) or 0) == 0
 
 
 def demo_needs_seed(session: Session) -> bool:
@@ -37,12 +32,10 @@ def demo_needs_seed(session: Session) -> bool:
 
 
 def bootstrap_data(session: Session) -> dict[str, str]:
-    actions: dict[str, str] = {}
-    if catalog_is_empty(session):
-        run_seed(session)
-        actions["catalog"] = "seeded"
-    else:
-        actions["catalog"] = "skipped"
+    run_seed(session)
+    if rescore_mastery(session):
+        session.commit()
+    actions = {"catalog": "synced"}
 
     password = os.environ.get(DEMO_PASSWORD_ENV, "").strip()
     if not password:

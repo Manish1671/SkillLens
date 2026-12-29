@@ -32,6 +32,7 @@ class Problem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         server_default="coding",
     )
     quiz_spec: Mapped[dict] = mapped_column(JSONB, nullable=True)
+    code_spec: Mapped[dict] = mapped_column(JSONB, nullable=True)
     topic_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("topics.id", ondelete="RESTRICT"),

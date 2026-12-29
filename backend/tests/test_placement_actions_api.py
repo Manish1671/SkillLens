@@ -165,7 +165,7 @@ def test_repeated_refresh_does_not_duplicate_batches(
     count = db_session.scalar(
         select(func.count()).select_from(PlacementAction).where(PlacementAction.user_id == user_id)
     )
-    latest = seeded_client.get("/api/me/actions").json()["items"]
+    latest = seeded_client.get("/api/me/actions", params={"limit": 20}).json()["items"]
     assert count == len(latest)
 
 

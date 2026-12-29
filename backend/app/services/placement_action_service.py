@@ -224,7 +224,10 @@ class PlacementActionService:
         slot: PlacementActionCandidate,
         reference: datetime,
     ) -> PlacementActionCandidate | None:
-        if slot.action_kind == PlacementActionKind.ASSESS_DIMENSION:
+        if slot.action_kind in {
+            PlacementActionKind.ASSESS_DIMENSION,
+            PlacementActionKind.PORTFOLIO_TASK,
+        }:
             return slot
         if slot.action_kind == PlacementActionKind.DSA_PROBLEM:
             rec = self._recommendations.get_next(

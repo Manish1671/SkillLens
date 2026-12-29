@@ -42,8 +42,31 @@ REASON_EFFORT_FIT = "effort_fit"
 REASON_ASSESS_REQUIRED = "assess_required_dimension"
 REASON_HIGHER_PRIORITY_THAN_DSA = "higher_priority_than_dsa_polish"
 REASON_TARGET_WEIGHT = "target_weight"
+REASON_PORTFOLIO_GAP = "portfolio_gap"
 
-ACTIONABLE_DIMENSIONS = (ReadinessDimension.DSA, ReadinessDimension.CORE_CS)
+ACTIONABLE_DIMENSIONS = tuple(ReadinessDimension)
+QUIZ_KINDS = {
+    ReadinessDimension.CORE_CS: PlacementActionKind.CS_QUIZ,
+    ReadinessDimension.APTITUDE: PlacementActionKind.APTITUDE_QUIZ,
+}
+# Areas the learner fills in rather than being tested on: (title, description, minutes).
+PORTFOLIO_TASKS = {
+    ReadinessDimension.PROJECTS: (
+        "Get two projects interview-ready",
+        "Add your two strongest projects and work through their checklist.",
+        30,
+    ),
+    ReadinessDimension.INTERVIEW: (
+        "Practise interview answers",
+        "Write and rehearse answers, then rate them honestly.",
+        15,
+    ),
+    ReadinessDimension.PROFILE: (
+        "Finish your profile",
+        "Connect your coding profiles and complete the resume checklist.",
+        15,
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -130,7 +153,7 @@ def attach_problem(
 ) -> PlacementActionCandidate:
     minutes = estimated_effort_minutes
     title = problem_title
-    if candidate.action_kind == PlacementActionKind.CS_QUIZ and candidate.target_skill_name:
+    if candidate.action_kind in QUIZ_KINDS.values() and candidate.target_skill_name:
         title = f"Improve {candidate.target_skill_name}"
     return replace(
         candidate,
@@ -188,11 +211,35 @@ def _candidate_for_gap(
     target_name: str,
 ) -> PlacementActionCandidate | None:
     name = DIMENSION_DISPLAY_NAMES[gap.dimension]
+    if gap.dimension in PORTFOLIO_TASKS:
+        title, description, minutes = PORTFOLIO_TASKS[gap.dimension]
+        return PlacementActionCandidate(
+            action_kind=PlacementActionKind.PORTFOLIO_TASK,
+            title=title,
+            description=description,
+            target_dimension=gap.dimension,
+            target_skill_slug=None,
+            target_skill_name=None,
+            estimated_effort_minutes=minutes,
+            gap_magnitude=gap_magnitude(gap),
+            requirement_weight=gap.weight,
+            is_critical=gap.is_critical,
+            gap_status=gap.status,
+            confidence=dimension.confidence,
+            expected_lift=expected_lift_signal(gap),
+            prerequisite_ready=1.0,
+            effort_fit=effort_fit_score(minutes),
+            stable_key=f"{PlacementActionKind.PORTFOLIO_TASK.value}:{gap.dimension.value}:-:-",
+            target_name=target_name,
+            current=gap.current,
+            required=gap.required,
+        )
+
     if gap.status == GapRequirementStatus.INSUFFICIENT_EVIDENCE:
         return PlacementActionCandidate(
             action_kind=PlacementActionKind.ASSESS_DIMENSION,
-            title=f"Assess {name}",
-            description=f"{name} is required for the selected target but is not assessed yet.",
+            title=f"Measure your {name}",
+            description=f"{name} counts towards the selected target but is not assessed yet.",
             target_dimension=gap.dimension,
             target_skill_slug=None,
             target_skill_name=None,
@@ -211,15 +258,16 @@ def _candidate_for_gap(
             required=gap.required,
         )
 
-    if gap.dimension == ReadinessDimension.CORE_CS:
+    if gap.dimension in QUIZ_KINDS:
+        kind = QUIZ_KINDS[gap.dimension]
         weakest = dimension.weakest_actionable_skill
         skill_slug = weakest.skill_slug if weakest else None
         skill_name = weakest.skill_name if weakest else None
-        title = f"Improve {skill_name}" if skill_name else "Improve Core CS"
+        title = f"Improve {skill_name}" if skill_name else f"Improve {name}"
         return PlacementActionCandidate(
-            action_kind=PlacementActionKind.CS_QUIZ,
+            action_kind=kind,
             title=title,
-            description="A focused Core CS quiz targeting a weak assessed skill.",
+            description=f"A focused {name} quiz on your weakest measured skill.",
             target_dimension=gap.dimension,
             target_skill_slug=skill_slug,
             target_skill_name=skill_name,
@@ -232,9 +280,7 @@ def _candidate_for_gap(
             expected_lift=expected_lift_signal(gap),
             prerequisite_ready=1.0,
             effort_fit=effort_fit_score(DEFAULT_QUIZ_MINUTES),
-            stable_key=(
-                f"{PlacementActionKind.CS_QUIZ.value}:{gap.dimension.value}:{skill_slug or '-'}:-"
-            ),
+            stable_key=(f"{kind.value}:{gap.dimension.value}:{skill_slug or '-'}:-"),
             target_name=target_name,
             current=gap.current,
             required=gap.required,
@@ -246,7 +292,7 @@ def _candidate_for_gap(
     return PlacementActionCandidate(
         action_kind=PlacementActionKind.DSA_PROBLEM,
         title="Next DSA problem",
-        description="Practice a coding problem chosen by the DSA recommendation engine.",
+        description="A coding problem picked for your level.",
         target_dimension=gap.dimension,
         target_skill_slug=skill_slug,
         target_skill_name=skill_name,
@@ -348,14 +394,23 @@ def explain_action(candidate: PlacementActionCandidate) -> tuple[tuple[str, ...]
     codes: list[str] = []
     sentences: list[str] = []
 
-    if candidate.gap_status == GapRequirementStatus.INSUFFICIENT_EVIDENCE:
+    if candidate.action_kind == PlacementActionKind.PORTFOLIO_TASK:
+        codes.append(REASON_PORTFOLIO_GAP)
+        share = f"{candidate.requirement_weight:.0%}"
+        sentences.append(f"{name} makes up {share} of your {target} score.")
+        if candidate.current is None:
+            sentences.append("It counts as zero until you add something.")
+        else:
+            sentences.append(
+                f"You are at {candidate.current:.0%} and the target is {candidate.required:.0%}."
+            )
+    elif candidate.gap_status == GapRequirementStatus.INSUFFICIENT_EVIDENCE:
         codes.append(REASON_INSUFFICIENT_EVIDENCE)
         codes.append(REASON_ASSESS_REQUIRED)
         sentences.append(
-            f"{name} is required for the selected {target} target but there is not enough "
-            "evidence to determine your current readiness."
+            f"{target} needs {name}, and nothing measures it yet, so it counts as zero."
         )
-        sentences.append(f"An assessment is the highest-leverage next step for {name}.")
+        sentences.append("A short check gives you a score.")
     elif candidate.gap_status == GapRequirementStatus.BELOW:
         if candidate.is_critical:
             codes.append(REASON_CRITICAL_DIMENSION_GAP)
@@ -364,33 +419,29 @@ def explain_action(candidate: PlacementActionCandidate) -> tuple[tuple[str, ...]
             points = round((candidate.required - candidate.current) * 100)
         if points is not None and points > 0:
             sentences.append(
-                f"{name} is currently {points} points below your {target} target"
-                + (" and is a critical requirement." if candidate.is_critical else ".")
+                f"{name} is {points} {'point' if points == 1 else 'points'} below the "
+                f"{target} target"
+                + (", and it is a must-pass area." if candidate.is_critical else ".")
             )
         else:
-            sentences.append(f"{name} is below the {target} target bar.")
-        if candidate.action_kind == PlacementActionKind.CS_QUIZ:
+            sentences.append(f"{name} is below the {target} target.")
+        if candidate.action_kind in QUIZ_KINDS.values():
             codes.append(REASON_CS_WEAK_SKILL)
             if candidate.target_skill_name:
-                sentences.append(
-                    f"Your weakest assessed Core CS skill is {candidate.target_skill_name}."
-                )
-            sentences.append("This quiz is a focused way to improve that gap.")
+                sentences.append(f"{candidate.target_skill_name} is your weakest skill in it.")
+            sentences.append("This quiz works on exactly that.")
         else:
             codes.append(REASON_DSA_GAP)
             if candidate.target_skill_name:
-                sentences.append(f"Practice is aimed at {candidate.target_skill_name}.")
-            sentences.append("The DSA recommendation engine selected the coding problem.")
+                sentences.append(f"This one trains {candidate.target_skill_name}.")
         if candidate.action_kind != PlacementActionKind.DSA_PROBLEM and candidate.is_critical:
             codes.append(REASON_HIGHER_PRIORITY_THAN_DSA)
             if len(sentences) < 3:
-                sentences.append(
-                    "This outranks additional DSA practice because it closes a critical target gap."
-                )
+                sentences.append("It is worth more than another DSA problem right now.")
     else:
         codes.append(REASON_DSA_GAP)
         sentences.append(f"{name} already meets the {target} target.")
-        sentences.append("A DSA problem remains available as continued practice, not a blocker.")
+        sentences.append("This keeps it that way.")
 
     if candidate.effort_fit >= 0.99:
         codes.append(REASON_EFFORT_FIT)

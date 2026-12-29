@@ -1,4 +1,4 @@
-const FALLBACK = "/";
+const FALLBACK = "/dashboard";
 
 /** Allow only same-origin relative paths used as post-login redirects. */
 export function safeInternalPath(raw: string | null | undefined): string {

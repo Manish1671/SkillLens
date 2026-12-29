@@ -17,17 +17,23 @@ fi
 cd /app/backend
 echo "Running migrations"
 python -m alembic upgrade head
-echo "Bootstrapping data (skips catalog/demo if already present)"
+echo "Updating content (learner data is kept)"
 python -m app.seed.bootstrap
 
 echo "Starting API on 127.0.0.1:8000"
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+API_PID=$!
 
 echo "Waiting for API health"
 i=0
 until curl -sf http://127.0.0.1:8000/api/health >/dev/null; do
+  if ! kill -0 "$API_PID" 2>/dev/null; then
+    echo "FATAL: API stopped while starting. The reason is above."
+    exit 1
+  fi
   i=$((i + 1))
-  if [ "$i" -ge 30 ]; then
+  # A free instance has a small share of a CPU, so a cold start can take a minute or more.
+  if [ "$i" -ge 180 ]; then
     echo "FATAL: API did not become healthy"
     exit 1
   fi
